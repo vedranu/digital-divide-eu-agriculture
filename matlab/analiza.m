@@ -12,8 +12,15 @@
 %   2) Spearmanove korelacije (usvajanje ~ strukturni čimbenici)
 %   3) PCA (glavne komponente usvajanja)
 %   4) K-means klasteriranje regija (tipologija digitalizacije)
-%   5) Kruskal-Wallis test razlika među klasterima
+%   5) Kruskal-Wallis: razlike klastera u stopama usvajanja (deskriptivno)
+%   5b) H2: Kruskal-Wallis i parni Mann-Whitney testovi (Bonferroni) na
+%       strukturnim varijablama koje NISU korištene u klasteriranju
 %   6) Višestruka regresija (fitlm) za odabrane tehnologije
+%   6b) H3: opaženo vs. predviđeno usvajanje u hrvatskim regijama
+%       (empirijski logit, model bez HR regija, 95% intervali predviđanja,
+%       indikatorska varijabla HR s HC3 pogreškama)
+%
+% Revizija nakon recenzije (studeni 2026.): dodani odjeljci 5b i 6b.
 %
 % Autor: Vedran Uroš, 2026.
 
@@ -83,7 +90,7 @@ fprintf('\n=== 4) K-means tipologija regija ===\n');
 maxK = 6; sil = nan(maxK, 1);
 for k = 2:maxK
     idx = kmeans(Z, k, 'Replicates', 50);
-    sil(k) = mean(silhouette(Z, idx));
+    sil(k) = mean(silhouette(Z, idx, 'Euclidean'));   % euklidska udaljenost (kao u radu)
     fprintf('  k=%d: prosj. silhouette = %.3f\n', k, sil(k));
 end
 k = 3;                                     % interpretabilna tipologija (vidi rad)
@@ -93,6 +100,8 @@ idx = kmeans(Z, k, 'Replicates', 50);
 newIdx = zeros(size(idx));
 for c = 1:k, newIdx(idx == ord(c)) = c; end
 T.cluster = newIdx;
+fprintf('Odabrano k = 3: prosj. silhouette (euklidski) = %.3f, veličine klastera: %s\n', ...
+    mean(silhouette(Z, T.cluster, 'Euclidean')), mat2str(accumarray(T.cluster, 1)'));
 fprintf('Profili klastera (prosjeci):\n');
 disp(grpstats(T, 'cluster', 'mean', 'DataVars', [techCols, "avg_ha", "avg_eur_th", "hh_internet"]));
 fprintf('Hrvatske regije po klasterima:\n');
@@ -103,6 +112,22 @@ fprintf('\n=== 5) Kruskal-Wallis (razlike klastera po tehnologijama) ===\n');
 for t = 1:numel(techCols)
     p = kruskalwallis(X(:, t), T.cluster, 'off');
     fprintf('  %-15s: p = %.2e\n', techNames(t), p);
+end
+
+%% 5b) H2: razlike klastera u varijablama koje nisu korištene u klasteriranju
+% (test na samim stopama usvajanja bio bi kružan jer su klasteri iz njih izvedeni)
+fprintf('\n=== 5b) H2: Kruskal-Wallis na strukturnim varijablama ===\n');
+pairs = [1 2; 1 3; 2 3];
+for j = 1:numel(covCols)
+    [p, tblKW] = kruskalwallis(C(:, j), T.cluster, 'off');
+    med = grpstats(C(:, j), T.cluster, @median);
+    fprintf('  %-28s: H = %.1f, p = %.2e | medijani po klasterima: %s\n', ...
+        covNames(j), tblKW{2, 5}, p, strjoin(compose('%.1f', med'), ' / '));
+    for q = 1:size(pairs, 1)
+        pq = ranksum(C(T.cluster == pairs(q, 1), j), C(T.cluster == pairs(q, 2), j));
+        fprintf('      klaster %d vs %d: p (Bonferroni) = %.3g\n', ...
+            pairs(q, 1), pairs(q, 2), min(1, 3 * pq));
+    end
 end
 
 %% 6) Višestruka regresija (log-transformirane veličine)
@@ -121,6 +146,39 @@ for t = ["MAC_PFRM_pct", "MIS_USE_pct"]
     V  = XtXi * (Xd' * diag((e./(1-h)).^2) * Xd) * XtXi;    % HC3
     se = sqrt(diag(V)); tst = b./se; p = 2*tcdf(-abs(tst), n-k);
     fprintf('HC3: '); fprintf('b=%.3f (p=%.4f)  ', [b p]'); fprintf('\n');
+end
+
+%% 6b) H3: hrvatske regije - opaženo vs. predviđeno usvajanje
+% Empirijski logit stope usvajanja (s brojem gospodarstava), regresija na
+% log ekonomske veličine, log fizičke veličine i internet kućanstava.
+% Model se procjenjuje BEZ hrvatskih regija i predviđa njihove vrijednosti;
+% zatim se u model za sve regije dodaje indikatorska varijabla HR (HC3).
+fprintf('\n=== 6b) H3: opaženo vs. predviđeno (hrvatske regije) ===\n');
+advCols = ["MIS_USE_pct", "MAC_PFRM_pct", "MAC_ROB_pct", "MAC_LSM_pct"];
+invlogit = @(z) 100 ./ (1 + exp(-z));
+nf = T.n_farms;
+hrGeo = T.geo(isHR);
+for t = advCols
+    kk = T.(t) .* nf / 100;
+    y  = log((kk + 0.5) ./ (nf - kk + 0.5));            % empirijski logit
+    D  = table(log(T.avg_eur_th), log(T.avg_ha), T.hh_internet, y, ...
+        'VariableNames', {'lnE', 'lnH', 'hh', 'y'});
+    m0 = fitlm(D(~isHR, :), 'y ~ lnE + lnH + hh');
+    [yp, ypi] = predict(m0, D(isHR, :), 'Prediction', 'observation', 'Alpha', 0.05);
+    obs = T.(t)(isHR);
+    fprintf('\n%s (model bez HR: n = %d, R2 = %.2f)\n', t, m0.NumObservations, m0.Rsquared.Ordinary);
+    for i = 1:numel(hrGeo)
+        fprintf('  %s: opaženo %.1f%% | predviđeno %.1f%% (95%% PI %.1f-%.1f)\n', hrGeo(i), ...
+            obs(i), invlogit(yp(i)), invlogit(ypi(i, 1)), invlogit(ypi(i, 2)));
+    end
+    % indikatorska varijabla HR u modelu za sve regije, HC3 pogreške
+    Xd = [ones(height(T), 1), D.lnE, D.lnH, D.hh, double(isHR)];
+    n = size(Xd, 1); k = size(Xd, 2);
+    b = Xd \ y; e = y - Xd * b;
+    XtXi = inv(Xd' * Xd); h = sum((Xd * XtXi) .* Xd, 2);
+    V = XtXi * (Xd' * diag((e ./ (1 - h)).^2) * Xd) * XtXi;
+    se = sqrt(diag(V)); pv = 2 * tcdf(-abs(b ./ se), n - k);
+    fprintf('  Učinak HR (logit): b = %.2f, SE = %.2f, p = %.3f\n', b(end), se(end), pv(end));
 end
 
 %% 7) Grafovi

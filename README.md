@@ -23,8 +23,8 @@ Using the first harmonised EU data on farm digitalisation (Farm Structure Survey
 │   └── country_master.csv       # analysis-ready table, 20 countries (built)
 ├── matlab/
 │   ├── build_dataset.m          # builds master tables from the filtered Eurostat CSVs
-│   ├── analiza.m                # full statistical analysis (Tables 1–3, Figures 1–2, regressions)
-│   └── analiza_trend.m          # 2019–2025 trend analysis (Table 4)
+│   ├── analiza.m                # full statistical analysis (Tables 1-4, Figures 1-2, regressions, H2/H3 tests)
+│   └── analiza_trend.m          # 2019–2025 trend analysis (Table 5)
 └── download_eurostat.ps1        # raw data acquisition from the Eurostat API (PowerShell)
 ```
 
@@ -39,8 +39,8 @@ Requires MATLAB with the **Statistics and Machine Learning Toolbox**.
 ```matlab
 cd matlab
 build_dataset    % rebuilds data/nuts2_master.csv and data/country_master.csv
-analiza          % descriptives, Spearman, PCA, k-means, Kruskal-Wallis, OLS+HC3, figures
-analiza_trend    % Table 4: internet access and digital skills 2019-2025
+analiza          % descriptives, Spearman, PCA, k-means, Kruskal-Wallis on structural variables (H2), OLS+HC3, observed vs predicted adoption in Croatian regions (H3, Table 4), figures
+analiza_trend    % Table 5: internet access and digital skills 2019-2025
 ```
 
 `rng(42)` is set in `analiza.m`, so the k-means clustering is fully reproducible.
